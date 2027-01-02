@@ -29,7 +29,169 @@ extern int ws_runner_registry_announce(const char *id) __attribute__((weak));
 extern int ws_runner_queue_transport(void *ctx, cJSON *request, cJSON **response)
     __attribute__((weak));
 
-#define BRIDGE_MAX_BODY (4u * 1024u * 1024u)
+#define BRIDGE_MAX_BODY        (4u * 1024u * 1024u)
+#define BRIDGE_MAX_IMAGE_BYTES (2u * 1024u * 1024u)
+#define BRIDGE_MAX_TEXT_OUTPUT (2u * 1024u * 1024u)
+#define BRIDGE_MAX_WORKERS     32
+
+static int bridge_is_valid_utf8(const unsigned char *s, size_t n)
+{
+   size_t i = 0;
+   while (i < n)
+   {
+      unsigned char c = s[i];
+      if (c == 0x00)
+         return 0;
+      if (c < 0x80)
+      {
+         i++;
+      }
+      else if ((c & 0xE0) == 0xC0)
+      {
+         if (i + 1 >= n || c < 0xC2 || (s[i + 1] & 0xC0) != 0x80)
+            return 0;
+         i += 2;
+      }
+      else if ((c & 0xF0) == 0xE0)
+      {
+         if (i + 2 >= n || (s[i + 1] & 0xC0) != 0x80 || (s[i + 2] & 0xC0) != 0x80)
+            return 0;
+         if (c == 0xE0 && s[i + 1] < 0xA0)
+            return 0;
+         if (c == 0xED && s[i + 1] >= 0xA0)
+            return 0; /* UTF-16 surrogate */
+         i += 3;
+      }
+      else if ((c & 0xF8) == 0xF0)
+      {
+         if (i + 3 >= n || c > 0xF4 || (s[i + 1] & 0xC0) != 0x80 || (s[i + 2] & 0xC0) != 0x80 ||
+             (s[i + 3] & 0xC0) != 0x80)
+            return 0;
+         if (c == 0xF0 && s[i + 1] < 0x90)
+            return 0;
+         if (c == 0xF4 && s[i + 1] > 0x8F)
+            return 0;
+         i += 4;
+      }
+      else
+      {
+         return 0;
+      }
+   }
+   return 1;
+}
+
+static const char *bridge_detect_image_mime(const unsigned char *s, size_t n)
+{
+   if (!s)
+      return NULL;
+   if (n >= 8 && s[0] == 0x89 && s[1] == 'P' && s[2] == 'N' && s[3] == 'G' && s[4] == '\r' &&
+       s[5] == '\n' && s[6] == 0x1A && s[7] == '\n')
+      return "image/png";
+   if (n >= 3 && s[0] == 0xFF && s[1] == 0xD8 && s[2] == 0xFF)
+      return "image/jpeg";
+   if (n >= 6 && (memcmp(s, "GIF87a", 6) == 0 || memcmp(s, "GIF89a", 6) == 0))
+      return "image/gif";
+   if (n >= 12 && memcmp(s, "RIFF", 4) == 0 && memcmp(s + 8, "WEBP", 4) == 0)
+      return "image/webp";
+   return NULL;
+}
+
+/* Produce a strictly valid NUL-terminated UTF-8 string bounded to max_bytes so
+ * raw binary bytes or embedded NULs in host command/file output never break
+ * JSON encoding or drop the MCP HTTP transport. */
+static char *bridge_sanitize_utf8(const unsigned char *s, size_t n, size_t max_bytes)
+{
+   if (!s || n == 0)
+      return strdup("");
+   size_t limit = n > max_bytes ? max_bytes : n;
+   size_t cap = limit + 64u;
+   char *out = malloc(cap);
+   if (!out)
+      return NULL;
+   size_t w = 0;
+   size_t i = 0;
+   while (i < limit)
+   {
+      if (w + 8u > cap)
+      {
+         size_t ncap = cap * 2u;
+         char *tmp = realloc(out, ncap);
+         if (!tmp)
+         {
+            free(out);
+            return NULL;
+         }
+         out = tmp;
+         cap = ncap;
+      }
+      unsigned char c = s[i];
+      if (c > 0x00 && c < 0x80)
+      {
+         out[w++] = (char)c;
+         i++;
+         continue;
+      }
+      if ((c & 0xE0) == 0xC0 && i + 1 < limit && c >= 0xC2 && (s[i + 1] & 0xC0) == 0x80)
+      {
+         out[w++] = (char)s[i];
+         out[w++] = (char)s[i + 1];
+         i += 2;
+         continue;
+      }
+      if ((c & 0xF0) == 0xE0 && i + 2 < limit && (s[i + 1] & 0xC0) == 0x80 &&
+          (s[i + 2] & 0xC0) == 0x80 && !(c == 0xE0 && s[i + 1] < 0xA0) &&
+          !(c == 0xED && s[i + 1] >= 0xA0))
+      {
+         out[w++] = (char)s[i];
+         out[w++] = (char)s[i + 1];
+         out[w++] = (char)s[i + 2];
+         i += 3;
+         continue;
+      }
+      if ((c & 0xF8) == 0xF0 && i + 3 < limit && c <= 0xF4 && (s[i + 1] & 0xC0) == 0x80 &&
+          (s[i + 2] & 0xC0) == 0x80 && (s[i + 3] & 0xC0) == 0x80 &&
+          !(c == 0xF0 && s[i + 1] < 0x90) && !(c == 0xF4 && s[i + 1] > 0x8F))
+      {
+         out[w++] = (char)s[i];
+         out[w++] = (char)s[i + 1];
+         out[w++] = (char)s[i + 2];
+         out[w++] = (char)s[i + 3];
+         i += 4;
+         continue;
+      }
+      /* Replace embedded NUL or invalid UTF-8 byte with U+FFFD. */
+      out[w++] = (char)0xEF;
+      out[w++] = (char)0xBF;
+      out[w++] = (char)0xBD;
+      i++;
+   }
+   if (n > limit)
+   {
+      char suffix[64];
+      int sn = snprintf(suffix, sizeof(suffix), "\n...[truncated %zu bytes]", n - limit);
+      if (sn > 0)
+      {
+         if (w + (size_t)sn + 1u > cap)
+         {
+            char *tmp = realloc(out, w + (size_t)sn + 1u);
+            if (tmp)
+            {
+               out = tmp;
+               memcpy(out + w, suffix, (size_t)sn);
+               w += (size_t)sn;
+            }
+         }
+         else
+         {
+            memcpy(out + w, suffix, (size_t)sn);
+            w += (size_t)sn;
+         }
+      }
+   }
+   out[w] = '\0';
+   return out;
+}
 
 static char *bridge_b64_encode(const unsigned char *in, size_t len)
 {
@@ -120,28 +282,47 @@ static int bridge_send_all(int fd, const char *buf, size_t len)
    return 0;
 }
 
-static void bridge_send_http(int fd, int status, const char *reason, const char *body)
+static void bridge_send_http_ex(int fd, int status, const char *reason, const char *extra_hdrs,
+                                const char *body)
 {
    size_t blen = body ? strlen(body) : 0;
-   char hdr[512];
-   int hlen = snprintf(hdr, sizeof(hdr),
-                       "HTTP/1.1 %d %s\r\n"
-                       "Content-Type: application/json\r\n"
-                       "Content-Length: %zu\r\n"
-                       "Connection: close\r\n\r\n",
-                       status, reason, blen);
+   char hdr[640];
+   int hlen;
+   if (blen > 0)
+   {
+      hlen = snprintf(hdr, sizeof(hdr),
+                      "HTTP/1.1 %d %s\r\n"
+                      "Content-Type: application/json\r\n"
+                      "Content-Length: %zu\r\n"
+                      "%s"
+                      "Connection: close\r\n\r\n",
+                      status, reason, blen, extra_hdrs ? extra_hdrs : "");
+   }
+   else
+   {
+      hlen = snprintf(hdr, sizeof(hdr),
+                      "HTTP/1.1 %d %s\r\n"
+                      "Content-Length: 0\r\n"
+                      "%s"
+                      "Connection: close\r\n\r\n",
+                      status, reason, extra_hdrs ? extra_hdrs : "");
+   }
    if (hlen > 0)
       (void)bridge_send_all(fd, hdr, (size_t)hlen);
    if (blen > 0)
       (void)bridge_send_all(fd, body, blen);
 }
 
+static void bridge_send_http(int fd, int status, const char *reason, const char *body)
+{
+   bridge_send_http_ex(fd, status, reason, NULL, body);
+}
+
 static int bridge_default_transport(void *ctx, cJSON *request, cJSON **response)
 {
    gemini_host_bridge_t *bridge = (gemini_host_bridge_t *)ctx;
    int (*tx_fn)(void *, cJSON *, cJSON **) = ws_runner_queue_transport;
-   if (!bridge || !bridge->runner_channel[0] || !tx_fn || bridge->stop ||
-       atomic_load(&bridge->channel_dead))
+   if (!bridge || !bridge->runner_channel[0] || !tx_fn || bridge->stop)
    {
       cJSON_Delete(request);
       *response = NULL;
@@ -158,13 +339,15 @@ static int bridge_default_transport(void *ctx, cJSON *request, cJSON **response)
     * brief gap between a client's POST /v1/runner/respond and its next poll, or
     * right after a server restart before the runner re-registers). Never retry
     * an op that was already accepted by the runner and timed out/aborted (-1),
-    * which would duplicate mutating commands like git commit or builds. */
-   static const unsigned int retry_delays_ms[] = {250u, 500u, 1000u};
+    * which would duplicate mutating commands like git commit or builds. Do not
+    * permanently latch channel_dead on a transient gap so subsequent tool calls
+    * recover automatically once the host runner reconnects. */
+   static const unsigned int retry_delays_ms[] = {250u, 500u, 1000u, 1500u};
    const int max_attempts = 1 + (int)(sizeof(retry_delays_ms) / sizeof(retry_delays_ms[0]));
    int rc = -1;
    for (int attempt = 0; attempt < max_attempts; attempt++)
    {
-      if (bridge->stop || atomic_load(&bridge->channel_dead))
+      if (bridge->stop)
       {
          rc = WS_RUNNER_IO_UNSERVED;
          break;
@@ -184,13 +367,8 @@ static int bridge_default_transport(void *ctx, cJSON *request, cJSON **response)
       *response = NULL;
       if (rc != WS_RUNNER_IO_UNSERVED)
          break;
-      /* Check once whether the channel was permanently closed so subsequent
-       * tool calls short-circuit without hammering stage 2 / stage 3. */
-      if (ws_runner_registry_announce && ws_runner_registry_announce(bridge->runner_channel) < 0)
-      {
-         atomic_store(&bridge->channel_dead, 1);
-         break;
-      }
+      if (ws_runner_registry_announce)
+         (void)ws_runner_registry_announce(bridge->runner_channel);
       if (attempt + 1 < max_attempts && !bridge->stop)
          usleep(retry_delays_ms[attempt] * 1000u);
    }
@@ -279,6 +457,28 @@ static cJSON *make_tool_result(const char *text, int is_error)
    return res;
 }
 
+static cJSON *make_image_tool_result(const char *b64, const char *mime, const char *path,
+                                     size_t raw_bytes)
+{
+   cJSON *res = cJSON_CreateObject();
+   cJSON *content = cJSON_AddArrayToObject(res, "content");
+   cJSON *img = cJSON_CreateObject();
+   cJSON_AddStringToObject(img, "type", "image");
+   cJSON_AddStringToObject(img, "data", b64 ? b64 : "");
+   cJSON_AddStringToObject(img, "mimeType", mime ? mime : "application/octet-stream");
+   cJSON_AddItemToArray(content, img);
+
+   char note[320];
+   snprintf(note, sizeof(note), "[image %s (%s, %zu bytes)]", path ? path : "",
+            mime ? mime : "image", raw_bytes);
+   cJSON *txt = cJSON_CreateObject();
+   cJSON_AddStringToObject(txt, "type", "text");
+   cJSON_AddStringToObject(txt, "text", note);
+   cJSON_AddItemToArray(content, txt);
+   cJSON_AddBoolToObject(res, "isError", 0);
+   return res;
+}
+
 static void bridge_emit_progress(const gemini_host_bridge_t *bridge, const char *verb,
                                  const char *detail)
 {
@@ -329,8 +529,11 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
       if (cwd && cwd[0])
          cJSON_AddStringToObject(req, "cwd", cwd);
       double timeout_ms = (cJSON_IsNumber(jt) && jt->valuedouble > 0) ? jt->valuedouble : 120000.0;
-      if (timeout_ms > 300000.0)
-         timeout_ms = 300000.0;
+      /* Keep host command timeout strictly below Vibe's 300s MCP tool_timeout_sec
+       * so a hung command returns a clean MCP tool error instead of timing out
+       * the HTTP transport and dropping the bridge session. */
+      if (timeout_ms > 240000.0)
+         timeout_ms = 240000.0;
       cJSON_AddNumberToObject(req, "timeout_ms", timeout_ms);
       bridge_emit_progress(bridge, "host_exec", cmd);
       cJSON *resp = NULL;
@@ -355,13 +558,18 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
          bridge_emit_progress(bridge, "host_exec", rc_note);
       }
       const char *b64 = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(resp, "output"));
-      char *decoded = b64 ? bridge_b64_decode(b64, NULL) : NULL;
-      size_t out_cap = (decoded ? strlen(decoded) : 0) + 64;
+      size_t decoded_len = 0;
+      char *decoded = b64 ? bridge_b64_decode(b64, &decoded_len) : NULL;
+      char *clean = decoded ? bridge_sanitize_utf8((const unsigned char *)decoded, decoded_len,
+                                                   BRIDGE_MAX_TEXT_OUTPUT)
+                            : NULL;
+      size_t out_cap = (clean ? strlen(clean) : 0) + 64;
       char *msg = malloc(out_cap);
       if (msg)
-         snprintf(msg, out_cap, "exit_code: %d\n%s", rc, decoded ? decoded : "");
+         snprintf(msg, out_cap, "exit_code: %d\n%s", rc, clean ? clean : "");
       cJSON *res = make_tool_result(msg ? msg : "exit_code: -1", rc != 0);
       free(msg);
+      free(clean);
       free(decoded);
       cJSON_Delete(resp);
       return res;
@@ -384,10 +592,39 @@ static cJSON *bridge_handle_tool_call(gemini_host_bridge_t *bridge, const cJSON 
                                  1);
       int ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "ok"));
       const char *b64 = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(resp, "data"));
-      char *decoded = (ok && b64) ? bridge_b64_decode(b64, NULL) : NULL;
-      cJSON *res = make_tool_result(ok ? (decoded ? decoded : "")
-                                       : "host_read_file failed: could not read file on host",
-                                    !ok);
+      size_t decoded_len = 0;
+      char *decoded = (ok && b64) ? bridge_b64_decode(b64, &decoded_len) : NULL;
+      cJSON *res = NULL;
+      if (!ok)
+      {
+         res = make_tool_result("host_read_file failed: could not read file on host", 1);
+      }
+      else if (decoded && !bridge_is_valid_utf8((const unsigned char *)decoded, decoded_len))
+      {
+         const char *mime = bridge_detect_image_mime((const unsigned char *)decoded, decoded_len);
+         if (mime && decoded_len <= BRIDGE_MAX_IMAGE_BYTES && b64)
+         {
+            res = make_image_tool_result(b64, mime, path, decoded_len);
+         }
+         else
+         {
+            char msg[512];
+            snprintf(msg, sizeof(msg),
+                     "host_read_file: '%s' is a binary file (%s, %zu bytes) and cannot be "
+                     "returned as UTF-8 text; use host_exec (e.g. python3/xxd/hexdump/aimee re) "
+                     "to inspect binary files",
+                     path, mime ? mime : "binary", decoded_len);
+            res = make_tool_result(msg, 1);
+         }
+      }
+      else
+      {
+         char *clean = decoded ? bridge_sanitize_utf8((const unsigned char *)decoded, decoded_len,
+                                                      BRIDGE_MAX_TEXT_OUTPUT)
+                               : NULL;
+         res = make_tool_result(clean ? clean : "", 0);
+         free(clean);
+      }
       free(decoded);
       cJSON_Delete(resp);
       return res;
@@ -460,9 +697,84 @@ static const char *bridge_find_header(const char *buf, const char *hdr_end, cons
    return NULL;
 }
 
+/* Decode an HTTP/1.1 Transfer-Encoding: chunked body. Returns 1 when complete
+ * (setting *out and *out_len), 0 if more bytes are needed, or -1 on error. */
+static int bridge_decode_chunked(const char *src, size_t slen, char **out, size_t *out_len)
+{
+   size_t pos = 0;
+   size_t cap = slen > 64 ? slen : 64;
+   char *dst = malloc(cap + 1u);
+   if (!dst)
+      return -1;
+   size_t w = 0;
+   for (;;)
+   {
+      const char *eol = NULL;
+      for (size_t i = pos; i + 1 < slen; i++)
+      {
+         if (src[i] == '\r' && src[i + 1] == '\n')
+         {
+            eol = src + i;
+            break;
+         }
+      }
+      if (!eol)
+      {
+         free(dst);
+         return 0;
+      }
+      char *endp = NULL;
+      unsigned long long chunk_sz = strtoull(src + pos, &endp, 16);
+      if (endp == src + pos)
+      {
+         free(dst);
+         return -1;
+      }
+      pos = (size_t)(eol - src) + 2u;
+      if (chunk_sz == 0)
+      {
+         /* Need at least the final CRLF terminating empty trailers. */
+         if (pos + 2u > slen)
+         {
+            free(dst);
+            return 0;
+         }
+         dst[w] = '\0';
+         *out = dst;
+         *out_len = w;
+         return 1;
+      }
+      if (chunk_sz > BRIDGE_MAX_BODY || w + (size_t)chunk_sz > BRIDGE_MAX_BODY)
+      {
+         free(dst);
+         return -1;
+      }
+      if (pos + (size_t)chunk_sz + 2u > slen)
+      {
+         free(dst);
+         return 0;
+      }
+      if (w + (size_t)chunk_sz + 1u > cap)
+      {
+         size_t ncap = w + (size_t)chunk_sz + 64u;
+         char *tmp = realloc(dst, ncap);
+         if (!tmp)
+         {
+            free(dst);
+            return -1;
+         }
+         dst = tmp;
+         cap = ncap;
+      }
+      memcpy(dst + w, src + pos, (size_t)chunk_sz);
+      w += (size_t)chunk_sz;
+      pos += (size_t)chunk_sz + 2u;
+   }
+}
+
 static void bridge_handle_conn(gemini_host_bridge_t *bridge, int cfd)
 {
-   struct timeval tv = {.tv_sec = 5, .tv_usec = 0};
+   struct timeval tv = {.tv_sec = 30, .tv_usec = 0};
    setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
    setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
@@ -473,7 +785,10 @@ static void bridge_handle_conn(gemini_host_bridge_t *bridge, int cfd)
 
    size_t hdr_end_off = 0;
    int have_hdr = 0;
+   int is_chunked = 0;
    size_t content_len = 0;
+   char *chunked_body = NULL;
+   size_t chunked_len = 0;
    for (;;)
    {
       if (len + 4096 + 1 > cap)
@@ -488,6 +803,33 @@ static void bridge_handle_conn(gemini_host_bridge_t *bridge, int cfd)
             break;
          buf = tmp;
          cap = ncap;
+      }
+      int waited_ms = 0;
+      for (;;)
+      {
+         if (bridge->stop)
+         {
+            free(chunked_body);
+            free(buf);
+            return;
+         }
+         struct pollfd rpfd = {.fd = cfd, .events = POLLIN};
+         int rpr = poll(&rpfd, 1, 100);
+         if (rpr > 0)
+            break;
+         if (rpr < 0 && errno != EINTR)
+         {
+            free(chunked_body);
+            free(buf);
+            return;
+         }
+         waited_ms += 100;
+         if (waited_ms >= 30000)
+         {
+            free(chunked_body);
+            free(buf);
+            return;
+         }
       }
       ssize_t n = recv(cfd, buf + len, cap - len - 1, 0);
       if (n <= 0)
@@ -505,26 +847,84 @@ static void bridge_handle_conn(gemini_host_bridge_t *bridge, int cfd)
          {
             have_hdr = 1;
             hdr_end_off = (size_t)(found - buf);
-            const char *cl = bridge_find_header(buf, found, "\r\nContent-Length:");
-            if (cl && cl < found)
-               content_len = (size_t)strtoull(cl + 17, NULL, 10);
-            if (content_len > BRIDGE_MAX_BODY)
+            const char *expect = bridge_find_header(buf, found, "\r\nExpect:");
+            if (expect && expect < found &&
+                (strstr(expect, "100-continue") || strstr(expect, "100-Continue")))
+               (void)bridge_send_all(cfd, "HTTP/1.1 100 Continue\r\n\r\n", 25);
+            const char *te = bridge_find_header(buf, found, "\r\nTransfer-Encoding:");
+            if (te && te < found)
             {
-               bridge_send_http(cfd, 413, "Payload Too Large", "{\"error\":\"too large\"}");
-               free(buf);
-               return;
+               const char *te_eol = strstr(te + 2, "\r\n");
+               if (!te_eol || te_eol > found)
+                  te_eol = found;
+               for (const char *p = te; p + 7 <= te_eol; p++)
+               {
+                  if (strncasecmp(p, "chunked", 7) == 0)
+                  {
+                     is_chunked = 1;
+                     break;
+                  }
+               }
+            }
+            if (!is_chunked)
+            {
+               const char *cl = bridge_find_header(buf, found, "\r\nContent-Length:");
+               if (cl && cl < found)
+                  content_len = (size_t)strtoull(cl + 17, NULL, 10);
+               if (content_len > BRIDGE_MAX_BODY)
+               {
+                  bridge_send_http(cfd, 413, "Payload Too Large", "{\"error\":\"too large\"}");
+                  free(buf);
+                  return;
+               }
             }
          }
       }
-      if (have_hdr && (len - (hdr_end_off + 4u)) >= content_len)
-         break;
+      if (have_hdr)
+      {
+         if (is_chunked)
+         {
+            int crc = bridge_decode_chunked(buf + hdr_end_off + 4u, len - (hdr_end_off + 4u),
+                                            &chunked_body, &chunked_len);
+            if (crc < 0)
+            {
+               bridge_send_http(cfd, 400, "Bad Request", "{\"error\":\"invalid chunked body\"}");
+               free(buf);
+               return;
+            }
+            if (crc > 0)
+               break;
+         }
+         else if ((len - (hdr_end_off + 4u)) >= content_len)
+         {
+            break;
+         }
+      }
    }
    if (!have_hdr)
    {
+      free(chunked_body);
       free(buf);
       return;
    }
    const char *hdr_end = buf + hdr_end_off;
+
+   /* Parse HTTP method from request line. */
+   char http_method[16] = "";
+   const char *sp = strchr(buf, ' ');
+   if (sp && sp < hdr_end && (size_t)(sp - buf) < sizeof(http_method))
+   {
+      memcpy(http_method, buf, (size_t)(sp - buf));
+      http_method[sp - buf] = '\0';
+   }
+
+   if (strcmp(http_method, "OPTIONS") == 0)
+   {
+      bridge_send_http_ex(cfd, 204, "No Content", "Allow: POST, DELETE, OPTIONS\r\n", NULL);
+      free(chunked_body);
+      free(buf);
+      return;
+   }
 
    /* Verify Authorization: Bearer <bridge->token>. */
    char expected_auth[128];
@@ -554,12 +954,33 @@ static void bridge_handle_conn(gemini_host_bridge_t *bridge, int cfd)
    if (!authed)
    {
       bridge_send_http(cfd, 401, "Unauthorized", "{\"error\":\"unauthorized\"}");
+      free(chunked_body);
       free(buf);
       return;
    }
 
-   const char *body = hdr_end + 4;
-   cJSON *jreq = cJSON_ParseWithLength(body, content_len);
+   /* Per MCP Streamable HTTP (2025-03-26): GET returns 405 when the server does
+    * not open an unsolicited SSE stream; DELETE cleanly closes a session. */
+   if (strcmp(http_method, "DELETE") == 0)
+   {
+      bridge_send_http_ex(cfd, 204, "No Content", NULL, NULL);
+      free(chunked_body);
+      free(buf);
+      return;
+   }
+   if (strcmp(http_method, "POST") != 0)
+   {
+      bridge_send_http_ex(cfd, 405, "Method Not Allowed", "Allow: POST, DELETE\r\n", NULL);
+      free(chunked_body);
+      free(buf);
+      return;
+   }
+
+   const char *body = is_chunked ? (chunked_body ? chunked_body : "") : (hdr_end + 4);
+   size_t body_len = is_chunked ? chunked_len : content_len;
+   cJSON *jreq = cJSON_ParseWithLength(body, body_len);
+   free(chunked_body);
+   chunked_body = NULL;
    if (!jreq || !cJSON_IsObject(jreq))
    {
       cJSON_Delete(jreq);
@@ -624,11 +1045,50 @@ static void bridge_handle_conn(gemini_host_bridge_t *bridge, int cfd)
    free(buf);
 }
 
+typedef struct
+{
+   gemini_host_bridge_t *bridge;
+   int cfd;
+   int active;
+   atomic_int done;
+   pthread_t tid;
+} bridge_worker_t;
+
+static void *bridge_worker_main(void *arg)
+{
+   bridge_worker_t *w = (bridge_worker_t *)arg;
+   bridge_handle_conn(w->bridge, w->cfd);
+   close(w->cfd);
+   w->cfd = -1;
+   atomic_store(&w->done, 1);
+   return NULL;
+}
+
+static void bridge_reap_workers(bridge_worker_t *workers, int count, int join_all)
+{
+   for (int i = 0; i < count; i++)
+   {
+      if (!workers[i].active)
+         continue;
+      if (join_all || atomic_load(&workers[i].done))
+      {
+         (void)pthread_join(workers[i].tid, NULL);
+         workers[i].active = 0;
+         atomic_store(&workers[i].done, 0);
+      }
+   }
+}
+
 static void *bridge_thread_main(void *arg)
 {
    gemini_host_bridge_t *bridge = (gemini_host_bridge_t *)arg;
+   bridge_worker_t *workers = calloc(BRIDGE_MAX_WORKERS, sizeof(*workers));
+   if (!workers)
+      return NULL;
+
    while (!bridge->stop)
    {
+      bridge_reap_workers(workers, BRIDGE_MAX_WORKERS, 0);
       struct pollfd pfd = {.fd = bridge->listen_fd, .events = POLLIN};
       int pr = poll(&pfd, 1, 100);
       if (pr <= 0)
@@ -636,9 +1096,39 @@ static void *bridge_thread_main(void *arg)
       int cfd = accept(bridge->listen_fd, NULL, NULL);
       if (cfd < 0)
          continue;
-      bridge_handle_conn(bridge, cfd);
-      close(cfd);
+      bridge_reap_workers(workers, BRIDGE_MAX_WORKERS, 0);
+      int slot = -1;
+      for (int i = 0; i < BRIDGE_MAX_WORKERS; i++)
+      {
+         if (!workers[i].active)
+         {
+            slot = i;
+            break;
+         }
+      }
+      if (slot >= 0)
+      {
+         workers[slot].bridge = bridge;
+         workers[slot].cfd = cfd;
+         workers[slot].active = 1;
+         atomic_store(&workers[slot].done, 0);
+         if (pthread_create(&workers[slot].tid, NULL, bridge_worker_main, &workers[slot]) != 0)
+         {
+            workers[slot].active = 0;
+            bridge_handle_conn(bridge, cfd);
+            close(cfd);
+         }
+      }
+      else
+      {
+         bridge_send_http(cfd, 503, "Service Unavailable", "{\"error\":\"bridge busy\"}");
+         close(cfd);
+      }
    }
+   /* Join all active worker threads before returning so gemini_host_bridge_stop()
+    * never leaves a worker referencing the caller's stack-allocated bridge. */
+   bridge_reap_workers(workers, BRIDGE_MAX_WORKERS, 1);
+   free(workers);
    return NULL;
 }
 
@@ -662,7 +1152,7 @@ int gemini_host_bridge_start_with_transport(const char *runner_channel,
    addr.sin_family = AF_INET;
    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
    addr.sin_port = 0;
-   if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 8) != 0)
+   if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 32) != 0)
    {
       close(fd);
       return -1;
@@ -763,7 +1253,7 @@ int gemini_host_bridge_write_vibe_config(const gemini_host_bridge_t *bridge, con
    if (pn <= 0 || (size_t)pn >= sizeof(path))
       return -1;
 
-   char toml[512];
+   char toml[640];
    int tn = snprintf(toml, sizeof(toml),
                      "enable_mcp = true\n"
                      "\n"
@@ -771,6 +1261,8 @@ int gemini_host_bridge_write_vibe_config(const gemini_host_bridge_t *bridge, con
                      "name = \"host\"\n"
                      "transport = \"streamable-http\"\n"
                      "url = \"http://127.0.0.1:%u/mcp\"\n"
+                     "startup_timeout_sec = 30.0\n"
+                     "tool_timeout_sec = 300.0\n"
                      "\n"
                      "[mcp_servers.auth]\n"
                      "type = \"static\"\n"

@@ -1,6 +1,7 @@
 /* vibe_headless_parse.c: JSONL streaming entry + export.json parser for
  * `vibe -p --output streaming --output-dir <dir>`. */
 #include "vibe_headless.h"
+#include "provider_cli_headless_common.h"
 
 #include "cJSON.h"
 
@@ -19,41 +20,11 @@
 
 int vibe_headless_append_text(vibe_headless_state_t *st, const char *text)
 {
-   if (!st || !text || !text[0])
+   if (!st)
       return 0;
-   size_t add = strlen(text);
-   if (add > VIBE_MAX_RESPONSE_BYTES || st->response_len > VIBE_MAX_RESPONSE_BYTES - add)
-      return -1;
-   size_t sep = (st->response_len > 0 && st->response[st->response_len - 1] != '\n') ? 1u : 0u;
-   size_t need = st->response_len + sep + add + 1u;
-   if (need > st->response_cap)
-   {
-      size_t cap = st->response_cap ? st->response_cap : 4096u;
-      while (cap < need)
-         cap *= 2u;
-      if (cap > VIBE_MAX_RESPONSE_BYTES + 1u)
-         cap = VIBE_MAX_RESPONSE_BYTES + 1u;
-      char *tmp = realloc(st->response, cap);
-      if (!tmp)
-         return -1;
-      st->response = tmp;
-      st->response_cap = cap;
-   }
-   if (sep)
-      st->response[st->response_len++] = '\n';
-   memcpy(st->response + st->response_len, text, add);
-   st->response_len += add;
-   st->response[st->response_len] = '\0';
-   if (st->on_text)
-   {
-      if (st->progress_text_emitted || sep)
-      {
-         st->on_text("\n", st->stream_ctx);
-         st->progress_text_emitted = 0;
-      }
-      st->on_text(text, st->stream_ctx);
-   }
-   return 0;
+   return provider_cli_append_response_text(&st->response, &st->response_len, &st->response_cap,
+                                            VIBE_MAX_RESPONSE_BYTES, 1, text, st->on_text,
+                                            st->stream_ctx, &st->progress_text_emitted);
 }
 
 void vibe_headless_state_free(vibe_headless_state_t *st)
@@ -68,8 +39,7 @@ void vibe_headless_state_free(vibe_headless_state_t *st)
 
 static int vibe_json_int(const cJSON *obj, const char *key)
 {
-   const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
-   return cJSON_IsNumber(v) ? (int)v->valuedouble : 0;
+   return provider_cli_json_int(obj, key);
 }
 
 static void vibe_copy_preview(const char *src, char *dst, size_t cap)

@@ -220,6 +220,7 @@ set(CLI_SRCS
     ${HOOK_IR_SRCS}
     ${IR_BASE_SRCS}
     ${AIMEE_SRC_DIR}/cli/cli_main.c
+    ${AIMEE_SRC_DIR}/cli/cli_local_cmds.c
     ${AIMEE_SRC_DIR}/cli/cli_agent_setup.c
     ${AIMEE_SRC_DIR}/cli/cli_session_start.c
     # hook_session_token_mint uses the portable hex wrapper; the platform

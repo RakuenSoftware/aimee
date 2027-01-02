@@ -2,6 +2,7 @@
  * for `agy --output-format stream-json`. Split from gemini_headless.c so frame
  * parsing and usage/tool projection stay isolated from subprocess lifecycle. */
 #include "gemini_headless.h"
+#include "provider_cli_headless_common.h"
 
 #include "cJSON.h"
 
@@ -17,38 +18,11 @@
 
 int gemini_headless_append_text(gemini_headless_state_t *st, const char *text)
 {
-   if (!st || !text || !text[0])
+   if (!st)
       return 0;
-   size_t add = strlen(text);
-   if (add > GEMINI_MAX_RESPONSE_BYTES || st->response_len > GEMINI_MAX_RESPONSE_BYTES - add)
-      return -1;
-   size_t need = st->response_len + add + 1;
-   if (need > st->response_cap)
-   {
-      size_t cap = st->response_cap ? st->response_cap : 4096;
-      while (cap < need)
-         cap *= 2;
-      if (cap > GEMINI_MAX_RESPONSE_BYTES + 1)
-         cap = GEMINI_MAX_RESPONSE_BYTES + 1;
-      char *tmp = realloc(st->response, cap);
-      if (!tmp)
-         return -1;
-      st->response = tmp;
-      st->response_cap = cap;
-   }
-   memcpy(st->response + st->response_len, text, add);
-   st->response_len += add;
-   st->response[st->response_len] = '\0';
-   if (st->on_text)
-   {
-      if (st->progress_text_emitted)
-      {
-         st->on_text("\n", st->stream_ctx);
-         st->progress_text_emitted = 0;
-      }
-      st->on_text(text, st->stream_ctx);
-   }
-   return 0;
+   return provider_cli_append_response_text(&st->response, &st->response_len, &st->response_cap,
+                                            GEMINI_MAX_RESPONSE_BYTES, 0, text, st->on_text,
+                                            st->stream_ctx, &st->progress_text_emitted);
 }
 
 void gemini_headless_state_free(gemini_headless_state_t *st)
@@ -63,8 +37,7 @@ void gemini_headless_state_free(gemini_headless_state_t *st)
 
 static int json_int_field(const cJSON *obj, const char *key)
 {
-   const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
-   return cJSON_IsNumber(v) ? (int)v->valuedouble : 0;
+   return provider_cli_json_int(obj, key);
 }
 
 static int gemini_status_is_ok(const char *status)
