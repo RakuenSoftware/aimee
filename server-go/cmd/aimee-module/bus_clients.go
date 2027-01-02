@@ -15,6 +15,7 @@ import (
 	"github.com/RakuenSoftware/aimee/server-go/modules/module-runtime/busclient"
 	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable"
 	"github.com/RakuenSoftware/aimee/server-go/modules/roundtable/panel"
+	"github.com/RakuenSoftware/ouroboros-ring/go/ring"
 )
 
 // roundtableReviewer assembles the review capability from this process's own
@@ -28,7 +29,7 @@ const roundtableDelegatePrincipalRef uint32 = 65
 // second principal that is granted exactly that request and nothing else.
 const economizerStorePrincipalRef uint32 = 66
 
-func attachBusClient[T any](ctx context.Context, moduleBusSocket string, principalRef uint32, build func(busclient.Caller) (T, error)) (T, error) {
+func attachBusClient[T any](ctx context.Context, moduleBusSocket string, principalRef uint32, build func(*ring.ConcurrentModuleCaller) (T, error)) (T, error) {
 	var zero T
 	if ctx == nil || moduleBusSocket == "" || principalRef == 0 {
 		return zero, errors.New("no module bus is configured")
@@ -53,7 +54,7 @@ func attachBusClient[T any](ctx context.Context, moduleBusSocket string, princip
 // never warms up. Refusing to serve would turn a lost optimization into a lost
 // feature, so this returns a nil store and lets the caller carry on.
 func economizerStore(ctx context.Context, moduleBusSocket string) economizer.StateStore {
-	store, err := attachBusClient(ctx, moduleBusSocket, economizerStorePrincipalRef, func(c busclient.Caller) (economizer.StateStore, error) {
+	store, err := attachBusClient(ctx, moduleBusSocket, economizerStorePrincipalRef, func(c *ring.ConcurrentModuleCaller) (economizer.StateStore, error) {
 		return aimeecontract.NewClient(c, 0)
 	})
 	if err != nil {
@@ -110,7 +111,7 @@ func moduleEgress(ctx context.Context, moduleBusSocket string, principalRef uint
 	if ctx == nil || moduleBusSocket == "" || principalRef == 0 {
 		return nil
 	}
-	transport, err := attachBusClient(ctx, moduleBusSocket, principalRef, func(c busclient.Caller) (egress.Client, error) {
+	transport, err := attachBusClient(ctx, moduleBusSocket, principalRef, func(c *ring.ConcurrentModuleCaller) (egress.Client, error) {
 		return egress.NewBusAuthorizer(c)
 	})
 	if err != nil {
@@ -132,7 +133,7 @@ func roundtableReviewer(ctx context.Context, moduleBusSocket string) (*roundtabl
 	if err != nil {
 		return nil, err
 	}
-	return attachBusClient(ctx, moduleBusSocket, roundtableDelegatePrincipalRef, func(c busclient.Caller) (*roundtable.PanelReviewer, error) {
+	return attachBusClient(ctx, moduleBusSocket, roundtableDelegatePrincipalRef, func(c *ring.ConcurrentModuleCaller) (*roundtable.PanelReviewer, error) {
 		client, err := delegatecontract.NewBusClient(c, 0)
 		if err != nil {
 			return nil, err
