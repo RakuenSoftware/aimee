@@ -6,6 +6,7 @@
  * transparently. */
 #include "aimee_home.h"
 #include "code_local_tools.h"
+#include "cli_local_re.h"
 #include "cli_client.h"
 #include "cli_mcp_serve.h"
 #include "client_constants.h"
@@ -775,6 +776,12 @@ static void handle_tools_call(cJSON *id, cJSON *req)
       if (local)
       {
          mcp_respond(id, local);
+         return;
+      }
+      cJSON *local_re = cwd[0] ? cli_local_re_mcp_call(tool, args, cwd) : NULL;
+      if (local_re)
+      {
+         mcp_respond(id, local_re);
          return;
       }
    }

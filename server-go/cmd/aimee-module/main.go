@@ -3,8 +3,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"os"
@@ -570,6 +572,21 @@ func main() {
 			fmt.Fprintln(os.Stderr, "PostgreSQL local session failed")
 			os.Exit(1)
 		}
+		return
+	}
+	if len(os.Args) >= 3 && (os.Args[1] == "--re-local" || (os.Args[1] == "--local" && (strings.Contains(filepath.Base(os.Args[0]), "reverse-engineering") || filepath.Base(os.Args[0]) == "aimee-re"))) {
+		rawArgs, rerr := io.ReadAll(io.LimitReader(os.Stdin, 16*1024*1024))
+		if rerr != nil {
+			fmt.Fprintf(os.Stderr, "aimee-re: failed to read stdin: %v\n", rerr)
+			os.Exit(1)
+		}
+		out, lerr := reverseengineering.RunLocal(ctx, os.Args[2], json.RawMessage(rawArgs), "")
+		if lerr != nil {
+			fmt.Fprintf(os.Stderr, "aimee-re: %v\n", lerr)
+			os.Exit(1)
+		}
+		_, _ = os.Stdout.Write(out)
+		_, _ = os.Stdout.Write([]byte{'\n'})
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "__aimee_supervise_modules" {

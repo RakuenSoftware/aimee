@@ -317,10 +317,12 @@ int cli_v1_manifest_method_takes_no_args(const char *method);
 int cli_v1_manifest_route_is_module(const char *method);
 
 /* When connected to a remote server and `args` carries a readable local regular
- * file in "path" without "content_base64", base64-encode up to 2.5 MiB into
- * args["content_base64"] so remote reverse-engineering modules can inspect
- * client-local artifacts. Returns 0 on attach/no-op, -1 on error (writes
- * human-readable message to err_out if provided). */
+ * file in "path" without "content_base64", base64-encode up to 11 MiB raw (or
+ * up to 64 MiB raw when gzip-compressed fits within 11 MiB) into
+ * args["content_base64"] (plus args["content_encoding"]="gzip" when compressed)
+ * so remote reverse-engineering modules can inspect client-local artifacts.
+ * Returns 0 on attach/no-op, -1 on error (writes human-readable message to
+ * err_out if provided). */
 int cli_re_attach_local_file_b64(struct cJSON *args, char *err_out, size_t err_cap);
 
 /* The server's argument spec for `method` (the `args` object of its marshal

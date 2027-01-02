@@ -198,15 +198,16 @@ func decodeArgs(op string, raw json.RawMessage, dst any) *ErrorDetail {
 
 func (m *Module) cmdInspect(raw json.RawMessage) json.RawMessage {
 	var req struct {
-		Path          string `json:"path"`
-		ContentBase64 string `json:"content_base64,omitempty"`
-		MaxFileBytes  *int64 `json:"max_file_bytes,omitempty"`
-		Detail        string `json:"detail,omitempty"`
+		Path            string `json:"path"`
+		ContentBase64   string `json:"content_base64,omitempty"`
+		ContentEncoding string `json:"content_encoding,omitempty"`
+		MaxFileBytes    *int64 `json:"max_file_bytes,omitempty"`
+		Detail          string `json:"detail,omitempty"`
 	}
 	if err := decodeArgs("re.inspect", raw, &req); err != nil {
 		return err.MarshalEnvelope()
 	}
-	art, err := m.readBoundedArtifact("re.inspect", req.Path, req.ContentBase64, req.MaxFileBytes)
+	art, err := m.readBoundedArtifact("re.inspect", req.Path, req.ContentBase64, req.ContentEncoding, req.MaxFileBytes)
 	if err != nil {
 		return err.MarshalEnvelope()
 	}
@@ -240,13 +241,14 @@ func (m *Module) cmdInspect(raw json.RawMessage) json.RawMessage {
 
 func (m *Module) cmdBinary(raw json.RawMessage) json.RawMessage {
 	var req struct {
-		Path          string `json:"path"`
-		ContentBase64 string `json:"content_base64,omitempty"`
-		Offset        int    `json:"offset,omitempty"`
-		Limit         int    `json:"limit,omitempty"`
-		MaxFileBytes  *int64 `json:"max_file_bytes,omitempty"`
-		MaxEntries    *int64 `json:"max_entries,omitempty"`
-		Detail        string `json:"detail,omitempty"`
+		Path            string `json:"path"`
+		ContentBase64   string `json:"content_base64,omitempty"`
+		ContentEncoding string `json:"content_encoding,omitempty"`
+		Offset          int    `json:"offset,omitempty"`
+		Limit           int    `json:"limit,omitempty"`
+		MaxFileBytes    *int64 `json:"max_file_bytes,omitempty"`
+		MaxEntries      *int64 `json:"max_entries,omitempty"`
+		Detail          string `json:"detail,omitempty"`
 	}
 	if err := decodeArgs("re.binary", raw, &req); err != nil {
 		return err.MarshalEnvelope()
@@ -255,7 +257,7 @@ func (m *Module) cmdBinary(raw json.RawMessage) json.RawMessage {
 	if err != nil {
 		return err.MarshalEnvelope()
 	}
-	art, err := m.readBoundedArtifact("re.binary", req.Path, req.ContentBase64, req.MaxFileBytes)
+	art, err := m.readBoundedArtifact("re.binary", req.Path, req.ContentBase64, req.ContentEncoding, req.MaxFileBytes)
 	if err != nil {
 		return err.MarshalEnvelope()
 	}
@@ -272,15 +274,16 @@ func (m *Module) cmdBinary(raw json.RawMessage) json.RawMessage {
 
 func (m *Module) cmdHardening(raw json.RawMessage) json.RawMessage {
 	var req struct {
-		Path          string `json:"path"`
-		ContentBase64 string `json:"content_base64,omitempty"`
-		MaxFileBytes  *int64 `json:"max_file_bytes,omitempty"`
-		Detail        string `json:"detail,omitempty"`
+		Path            string `json:"path"`
+		ContentBase64   string `json:"content_base64,omitempty"`
+		ContentEncoding string `json:"content_encoding,omitempty"`
+		MaxFileBytes    *int64 `json:"max_file_bytes,omitempty"`
+		Detail          string `json:"detail,omitempty"`
 	}
 	if err := decodeArgs("re.hardening", raw, &req); err != nil {
 		return err.MarshalEnvelope()
 	}
-	art, err := m.readBoundedArtifact("re.hardening", req.Path, req.ContentBase64, req.MaxFileBytes)
+	art, err := m.readBoundedArtifact("re.hardening", req.Path, req.ContentBase64, req.ContentEncoding, req.MaxFileBytes)
 	if err != nil {
 		return err.MarshalEnvelope()
 	}
@@ -301,17 +304,18 @@ func (m *Module) cmdImportsExports(raw json.RawMessage, exports bool) json.RawMe
 		op = "re.exports"
 	}
 	var req struct {
-		Path          string `json:"path"`
-		ContentBase64 string `json:"content_base64,omitempty"`
-		Offset        int    `json:"offset,omitempty"`
-		Limit         int    `json:"limit,omitempty"`
-		MaxFileBytes  *int64 `json:"max_file_bytes,omitempty"`
-		Detail        string `json:"detail,omitempty"`
+		Path            string `json:"path"`
+		ContentBase64   string `json:"content_base64,omitempty"`
+		ContentEncoding string `json:"content_encoding,omitempty"`
+		Offset          int    `json:"offset,omitempty"`
+		Limit           int    `json:"limit,omitempty"`
+		MaxFileBytes    *int64 `json:"max_file_bytes,omitempty"`
+		Detail          string `json:"detail,omitempty"`
 	}
 	if err := decodeArgs(op, raw, &req); err != nil {
 		return err.MarshalEnvelope()
 	}
-	art, err := m.readBoundedArtifact(op, req.Path, req.ContentBase64, req.MaxFileBytes)
+	art, err := m.readBoundedArtifact(op, req.Path, req.ContentBase64, req.ContentEncoding, req.MaxFileBytes)
 	if err != nil {
 		return err.MarshalEnvelope()
 	}
@@ -328,15 +332,16 @@ func (m *Module) cmdImportsExports(raw json.RawMessage, exports bool) json.RawMe
 
 func (m *Module) cmdStrings(raw json.RawMessage) json.RawMessage {
 	var req struct {
-		Path          string `json:"path"`
-		ContentBase64 string `json:"content_base64,omitempty"`
-		MinLen        int    `json:"min_len,omitempty"`
-		Offset        int    `json:"offset,omitempty"`
-		Limit         int    `json:"limit,omitempty"`
-		Pattern       string `json:"pattern,omitempty"`
-		MaxFileBytes  *int64 `json:"max_file_bytes,omitempty"`
-		MaxStrings    *int64 `json:"max_strings,omitempty"`
-		Detail        string `json:"detail,omitempty"`
+		Path            string `json:"path"`
+		ContentBase64   string `json:"content_base64,omitempty"`
+		ContentEncoding string `json:"content_encoding,omitempty"`
+		MinLen          int    `json:"min_len,omitempty"`
+		Offset          int    `json:"offset,omitempty"`
+		Limit           int    `json:"limit,omitempty"`
+		Pattern         string `json:"pattern,omitempty"`
+		MaxFileBytes    *int64 `json:"max_file_bytes,omitempty"`
+		MaxStrings      *int64 `json:"max_strings,omitempty"`
+		Detail          string `json:"detail,omitempty"`
 	}
 	if err := decodeArgs("re.strings", raw, &req); err != nil {
 		return err.MarshalEnvelope()
@@ -345,7 +350,7 @@ func (m *Module) cmdStrings(raw json.RawMessage) json.RawMessage {
 	if err != nil {
 		return err.MarshalEnvelope()
 	}
-	art, err := m.readBoundedArtifact("re.strings", req.Path, req.ContentBase64, req.MaxFileBytes)
+	art, err := m.readBoundedArtifact("re.strings", req.Path, req.ContentBase64, req.ContentEncoding, req.MaxFileBytes)
 	if err != nil {
 		return err.MarshalEnvelope()
 	}
@@ -362,15 +367,16 @@ func (m *Module) cmdStrings(raw json.RawMessage) json.RawMessage {
 
 func (m *Module) cmdGoBinary(raw json.RawMessage) json.RawMessage {
 	var req struct {
-		Path          string `json:"path"`
-		ContentBase64 string `json:"content_base64,omitempty"`
-		MaxFileBytes  *int64 `json:"max_file_bytes,omitempty"`
-		Detail        string `json:"detail,omitempty"`
+		Path            string `json:"path"`
+		ContentBase64   string `json:"content_base64,omitempty"`
+		ContentEncoding string `json:"content_encoding,omitempty"`
+		MaxFileBytes    *int64 `json:"max_file_bytes,omitempty"`
+		Detail          string `json:"detail,omitempty"`
 	}
 	if err := decodeArgs("re.go_binary", raw, &req); err != nil {
 		return err.MarshalEnvelope()
 	}
-	art, err := m.readBoundedArtifact("re.go_binary", req.Path, req.ContentBase64, req.MaxFileBytes)
+	art, err := m.readBoundedArtifact("re.go_binary", req.Path, req.ContentBase64, req.ContentEncoding, req.MaxFileBytes)
 	if err != nil {
 		return err.MarshalEnvelope()
 	}
@@ -389,6 +395,7 @@ func (m *Module) cmdArchive(raw json.RawMessage) json.RawMessage {
 	var req struct {
 		Path              string `json:"path"`
 		ContentBase64     string `json:"content_base64,omitempty"`
+		ContentEncoding   string `json:"content_encoding,omitempty"`
 		Member            string `json:"member,omitempty"`
 		Offset            int    `json:"offset,omitempty"`
 		Limit             int    `json:"limit,omitempty"`
@@ -401,7 +408,7 @@ func (m *Module) cmdArchive(raw json.RawMessage) json.RawMessage {
 	if err := decodeArgs("re.archive", raw, &req); err != nil {
 		return err.MarshalEnvelope()
 	}
-	art, err := m.readBoundedArtifact("re.archive", req.Path, req.ContentBase64, req.MaxFileBytes)
+	art, err := m.readBoundedArtifact("re.archive", req.Path, req.ContentBase64, req.ContentEncoding, req.MaxFileBytes)
 	if err != nil {
 		return err.MarshalEnvelope()
 	}
@@ -418,15 +425,16 @@ func (m *Module) cmdArchive(raw json.RawMessage) json.RawMessage {
 
 func (m *Module) cmdModelArtifact(raw json.RawMessage) json.RawMessage {
 	var req struct {
-		Path          string `json:"path"`
-		ContentBase64 string `json:"content_base64,omitempty"`
-		MaxFileBytes  *int64 `json:"max_file_bytes,omitempty"`
-		Detail        string `json:"detail,omitempty"`
+		Path            string `json:"path"`
+		ContentBase64   string `json:"content_base64,omitempty"`
+		ContentEncoding string `json:"content_encoding,omitempty"`
+		MaxFileBytes    *int64 `json:"max_file_bytes,omitempty"`
+		Detail          string `json:"detail,omitempty"`
 	}
 	if err := decodeArgs("re.model_artifact", raw, &req); err != nil {
 		return err.MarshalEnvelope()
 	}
-	art, err := m.readBoundedArtifact("re.model_artifact", req.Path, req.ContentBase64, req.MaxFileBytes)
+	art, err := m.readBoundedArtifact("re.model_artifact", req.Path, req.ContentBase64, req.ContentEncoding, req.MaxFileBytes)
 	if err != nil {
 		return err.MarshalEnvelope()
 	}
@@ -746,14 +754,21 @@ func (m *Module) cmdSettings(raw json.RawMessage) json.RawMessage {
 
 func (m *Module) cmdDisassemble(invocation ring.ModuleInvocation, raw json.RawMessage) json.RawMessage {
 	var req struct {
-		Path          string `json:"path"`
-		ContentBase64 string `json:"content_base64,omitempty"`
-		Symbol        string `json:"symbol,omitempty"`
-		Section       string `json:"section,omitempty"`
-		Mode          string `json:"mode,omitempty"`
-		TimeoutMS     *int64 `json:"timeout_ms,omitempty"`
-		MaxOutput     *int64 `json:"max_output_bytes,omitempty"`
-		Detail        string `json:"detail,omitempty"`
+		Path            string `json:"path"`
+		ContentBase64   string `json:"content_base64,omitempty"`
+		ContentEncoding string `json:"content_encoding,omitempty"`
+		Symbol          string `json:"symbol,omitempty"`
+		Section         string `json:"section,omitempty"`
+		Arch            string `json:"arch,omitempty"`
+		Bits            int    `json:"bits,omitempty"`
+		BaseAddr        string `json:"base_addr,omitempty"`
+		FileOffset      int64  `json:"file_offset,omitempty"`
+		Length          int64  `json:"length,omitempty"`
+		MaxInstructions int    `json:"max_instructions,omitempty"`
+		Mode            string `json:"mode,omitempty"`
+		TimeoutMS       *int64 `json:"timeout_ms,omitempty"`
+		MaxOutput       *int64 `json:"max_output_bytes,omitempty"`
+		Detail          string `json:"detail,omitempty"`
 	}
 	if err := decodeArgs("re.disassemble", raw, &req); err != nil {
 		return err.MarshalEnvelope()
@@ -766,9 +781,25 @@ func (m *Module) cmdDisassemble(invocation ring.ModuleInvocation, raw json.RawMe
 			"Use static mode (disassemble) or omit mode.",
 		).MarshalEnvelope()
 	}
-	art, err := m.readBoundedArtifact("re.disassemble", req.Path, req.ContentBase64, nil)
+	if req.FileOffset < 0 || req.Length < 0 {
+		return invalidRequestError(
+			"re.disassemble",
+			"file_offset",
+			"file_offset and length must be non-negative",
+			"Pass file_offset >= 0 and length >= 0.",
+		).MarshalEnvelope()
+	}
+	art, err := m.readBoundedArtifact("re.disassemble", req.Path, req.ContentBase64, req.ContentEncoding, nil)
 	if err != nil {
 		return err.MarshalEnvelope()
+	}
+	if req.FileOffset > int64(len(art.Bytes)) {
+		return invalidRequestError(
+			"re.disassemble",
+			"file_offset",
+			fmt.Sprintf("file_offset %d exceeds artifact size %d", req.FileOffset, len(art.Bytes)),
+			"Pass a file_offset within the artifact bounds.",
+		).MarshalEnvelope()
 	}
 	if m.backend == nil {
 		return prerequisiteUnavailableError(
@@ -792,22 +823,31 @@ func (m *Module) cmdDisassemble(invocation ring.ModuleInvocation, raw json.RawMe
 		return cancelledError("re.disassemble").MarshalEnvelope()
 	}
 	backendPath := art.Path
-	if strings.TrimSpace(req.ContentBase64) != "" {
+	sliced := req.FileOffset > 0 || req.Length > 0
+	if strings.TrimSpace(req.ContentBase64) != "" || sliced {
+		stageBytes := art.Bytes
+		if sliced {
+			end := int64(len(art.Bytes))
+			if req.Length > 0 && req.FileOffset+req.Length < end {
+				end = req.FileOffset + req.Length
+			}
+			stageBytes = art.Bytes[req.FileOffset:end]
+		}
 		tmp, terr := os.CreateTemp("", "aimee-re-disasm-*")
 		if terr != nil {
 			return targetUnavailableError(
 				"re.disassemble",
-				fmt.Sprintf("cannot stage inline artifact for disassembler: %v", terr),
+				fmt.Sprintf("cannot stage artifact for disassembler: %v", terr),
 				"Verify temporary directory permissions and retry.",
 			).MarshalEnvelope()
 		}
 		tmpPath := tmp.Name()
 		defer os.Remove(tmpPath)
-		if _, werr := tmp.Write(art.Bytes); werr != nil {
+		if _, werr := tmp.Write(stageBytes); werr != nil {
 			tmp.Close()
 			return targetUnavailableError(
 				"re.disassemble",
-				fmt.Sprintf("cannot write staged inline artifact: %v", werr),
+				fmt.Sprintf("cannot write staged artifact: %v", werr),
 				"Verify temporary directory space and retry.",
 			).MarshalEnvelope()
 		}
@@ -815,12 +855,16 @@ func (m *Module) cmdDisassemble(invocation ring.ModuleInvocation, raw json.RawMe
 		backendPath = tmpPath
 	}
 	res, berr := m.backend.Run(ctx, DisassembleRequest{
-		Path:      backendPath,
-		Symbol:    req.Symbol,
-		Section:   req.Section,
-		Mode:      "disassemble",
-		Timeout:   time.Duration(timeoutMS) * time.Millisecond,
-		MaxOutput: maxOut,
+		Path:            backendPath,
+		Symbol:          req.Symbol,
+		Section:         req.Section,
+		Arch:            req.Arch,
+		Bits:            req.Bits,
+		BaseAddr:        req.BaseAddr,
+		MaxInstructions: req.MaxInstructions,
+		Mode:            "disassemble",
+		Timeout:         time.Duration(timeoutMS) * time.Millisecond,
+		MaxOutput:       maxOut,
 	})
 	if berr != nil {
 		return berr.MarshalEnvelope()

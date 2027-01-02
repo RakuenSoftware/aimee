@@ -3,6 +3,7 @@ package reverseengineering
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -474,6 +475,154 @@ func TestInlineContentBase64InspectStringsAndDisassemble(t *testing.T) {
 	})
 	if bad["status"] != "error" || bad["error"].(map[string]any)["category"] != string(CategoryInvalidRequest) {
 		t.Fatalf("expected invalid_request for bad base64, got %v", bad)
+	}
+
+	// 5. Gzip-compressed inline payload (content_encoding="gzip") decompresses and inspects cleanly.
+	var gzBuf bytes.Buffer
+	gzw := gzip.NewWriter(&gzBuf)
+	if _, err := gzw.Write(payload); err != nil {
+		t.Fatalf("gzip write: %v", err)
+	}
+	if err := gzw.Close(); err != nil {
+		t.Fatalf("gzip close: %v", err)
+	}
+	gzB64 := base64.StdEncoding.EncodeToString(gzBuf.Bytes())
+	gzIns := invokeCmd(t, m, "inspect", map[string]any{
+		"path":             "/client-only/game/retail.exe",
+		"content_base64":   gzB64,
+		"content_encoding": "gzip",
+	})
+	if gzIns["status"] != "ok" {
+		t.Fatalf("expected ok gzip inline inspect, got %v", gzIns)
+	}
+	gzTarget := gzIns["evidence"].(map[string]any)["target"].(map[string]any)
+	if gzTarget["format"] != "elf" || int(gzTarget["size_bytes"].(float64)) != len(payload) {
+		t.Fatalf("unexpected gzip inline target: %v", gzTarget)
+	}
+
+	// 6. Gzip inline payload enforces max_file_bytes on decompressed size (zip-bomb guard).
+	var bigGzBuf bytes.Buffer
+	bigGzw := gzip.NewWriter(&bigGzBuf)
+	if _, err := bigGzw.Write(bytes.Repeat([]byte("A"), 256)); err != nil {
+		t.Fatalf("big gzip write: %v", err)
+	}
+	if err := bigGzw.Close(); err != nil {
+		t.Fatalf("big gzip close: %v", err)
+	}
+	over := invokeCmd(t, m, "inspect", map[string]any{
+		"path":             "/client-only/game/retail.exe",
+		"content_base64":   base64.StdEncoding.EncodeToString(bigGzBuf.Bytes()),
+		"content_encoding": "gzip",
+		"max_file_bytes":   64,
+	})
+	if over["status"] != "error" || over["error"].(map[string]any)["category"] != string(CategoryAdjustableBudget) {
+		t.Fatalf("expected adjustable_budget error for oversized gzip payload, got %v", over)
+	}
+
+	// 7. Unsupported content_encoding and corrupt gzip payloads are rejected.
+	badEnc := invokeCmd(t, m, "inspect", map[string]any{
+		"path":             "/client-only/game/retail.exe",
+		"content_base64":   b64,
+		"content_encoding": "br",
+	})
+	if badEnc["status"] != "error" || badEnc["error"].(map[string]any)["category"] != string(CategoryInvalidRequest) {
+		t.Fatalf("expected invalid_request for unsupported content_encoding, got %v", badEnc)
+	}
+	badGz := invokeCmd(t, m, "inspect", map[string]any{
+		"path":             "/client-only/game/retail.exe",
+		"content_base64":   b64,
+		"content_encoding": "gzip",
+	})
+	if badGz["status"] != "error" || badGz["error"].(map[string]any)["category"] != string(CategoryInvalidRequest) {
+		t.Fatalf("expected invalid_request for corrupt gzip payload, got %v", badGz)
+	}
+}
+
+func TestRunLocalPersistsLedgerAndSettings(t *testing.T) {
+	dir := t.TempDir()
+	binPath := filepath.Join(dir, "sample.bin")
+	payload := append([]byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0}, []byte("local_symbol_marker_01")...)
+	if err := os.WriteFile(binPath, payload, 0o600); err != nil {
+		t.Fatalf("write sample: %v", err)
+	}
+	statePath := filepath.Join(dir, "re-ledger.json")
+
+	// 1. Inspect locally -> commits evidence and persists ledger.
+	args1, _ := json.Marshal(map[string]any{"path": binPath})
+	out1, err := RunLocal(context.Background(), "inspect", args1, statePath)
+	if err != nil {
+		t.Fatalf("RunLocal inspect: %v", err)
+	}
+	var resp1 map[string]any
+	if err := json.Unmarshal(out1, &resp1); err != nil || resp1["status"] != "ok" {
+		t.Fatalf("expected ok local inspect, got %s (err=%v)", string(out1), err)
+	}
+	evID := resp1["evidence"].(map[string]any)["evidence_id"].(string)
+
+	// 2. Subsequent fresh RunLocal call sees persisted evidence in re.evidence list.
+	out2, err := RunLocal(context.Background(), "evidence", json.RawMessage(`{"action":"list"}`), statePath)
+	if err != nil {
+		t.Fatalf("RunLocal evidence list: %v", err)
+	}
+	if !strings.Contains(string(out2), evID) {
+		t.Fatalf("expected persisted evidence %s in local list, got %s", evID, string(out2))
+	}
+
+	// 3. Unknowns and settings persist across invocations too.
+	out3, err := RunLocal(context.Background(), "unknowns", json.RawMessage(`{"action":"add","question":"why branch 512?"}`), statePath)
+	if err != nil || !strings.Contains(string(out3), "unk_0001") {
+		t.Fatalf("RunLocal unknowns add failed: %s (err=%v)", string(out3), err)
+	}
+	out4, err := RunLocal(context.Background(), "unknowns", json.RawMessage(`{"action":"list"}`), statePath)
+	if err != nil || !strings.Contains(string(out4), "why branch 512?") {
+		t.Fatalf("RunLocal unknowns list did not persist: %s (err=%v)", string(out4), err)
+	}
+}
+
+func TestDisassembleRawSliceAndArchArgs(t *testing.T) {
+	dir := t.TempDir()
+	romPath := filepath.Join(dir, "bank_c1.bin")
+	rom := append(bytes.Repeat([]byte{0xEA}, 16), []byte{0xA9, 0x01, 0x60, 0x00}...)
+	if err := os.WriteFile(romPath, rom, 0o600); err != nil {
+		t.Fatalf("write rom: %v", err)
+	}
+	var gotReq DisassembleRequest
+	var gotSlice []byte
+	m := NewModule(WithBackend(fakeBackend{
+		run: func(_ context.Context, req DisassembleRequest) (DisassembleResult, *ErrorDetail) {
+			gotReq = req
+			b, err := os.ReadFile(req.Path)
+			if err != nil {
+				return DisassembleResult{}, targetUnavailableError("re.disassemble", err.Error(), "")
+			}
+			gotSlice = b
+			return DisassembleResult{Engine: "rizin", Output: "0xc10010: lda #$01\n"}, nil
+		},
+	}))
+	resp := invokeCmd(t, m, "disassemble", map[string]any{
+		"path":             romPath,
+		"arch":             "65816",
+		"bits":             16,
+		"base_addr":        "0xC10010",
+		"file_offset":      16,
+		"length":           4,
+		"max_instructions": 32,
+	})
+	if resp["status"] != "ok" {
+		t.Fatalf("expected ok raw disassemble, got %v", resp)
+	}
+	if gotReq.Arch != "65816" || gotReq.Bits != 16 || gotReq.BaseAddr != "0xC10010" || gotReq.MaxInstructions != 32 {
+		t.Fatalf("unexpected DisassembleRequest: %+v", gotReq)
+	}
+	if !bytes.Equal(gotSlice, []byte{0xA9, 0x01, 0x60, 0x00}) {
+		t.Fatalf("expected sliced 4 bytes, got %x", gotSlice)
+	}
+	if got := llvmTripleForArch("mips:3000"); got != "mipsel" {
+		t.Fatalf("expected mipsel for mips:3000, got %q", got)
+	}
+	ann := annotateLLVMMCAddresses("\tjr\t$ra # encoding: [0x08,0x00,0xe0,0x03]\n\tnop # encoding: [0x00,0x00,0x00,0x00]\n", 0x80010000)
+	if !strings.Contains(ann, "0x80010000: jr") || !strings.Contains(ann, "0x80010004: nop") {
+		t.Fatalf("unexpected annotated llvm-mc output: %q", ann)
 	}
 }
 

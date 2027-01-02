@@ -50,6 +50,8 @@ int server_http_route_body_limit(const char *path)
 {
    if (path && !strcmp(path, "/v1/roundtable/review"))
       return SHTTP_MAX_ROUNDTABLE_BODY;
+   if (path && !strncmp(path, "/v1/commands/re.", 16))
+      return SHTTP_MAX_RE_BODY;
    if (is_model_proxy_path(path))
       return SHTTP_MAX_MODEL_BODY;
    return SHTTP_MAX_BODY;

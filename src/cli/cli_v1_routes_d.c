@@ -20,6 +20,7 @@
 #include <time.h>
 #if !defined(_WIN32) && !defined(_WIN64)
 #include "aimee_home.h"
+#include <ouroboros/codec/gzip.h>
 #include <dirent.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -615,7 +616,8 @@ int cli_v1_manifest_route_is_module(const char *method)
    return 0;
 }
 
-#define CLI_RE_REMOTE_INLINE_MAX (2621440u) /* 2.5 MiB raw -> ~3.5 MiB b64 < 4 MiB body cap */
+#define CLI_RE_REMOTE_INLINE_MAX   (11u * 1024u * 1024u) /* 11 MiB -> ~14.7 MiB b64 < 16 MiB cap */
+#define CLI_RE_REMOTE_GZIP_RAW_MAX (64u * 1024u * 1024u) /* matches SettingMaxFileBytes default */
 
 #if !defined(_WIN32) && !defined(_WIN64)
 static size_t cli_re_b64_encode(const unsigned char *in, size_t len, char *out)
@@ -657,13 +659,16 @@ int cli_re_attach_local_file_b64(cJSON *args, char *err_out, size_t err_cap)
    struct stat st;
    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
       return 0; /* not a client-local regular file; let the server resolve its own path */
-   if ((unsigned long long)st.st_size > (unsigned long long)CLI_RE_REMOTE_INLINE_MAX)
+   int can_gzip = ouro_gzip_available();
+   unsigned long long max_raw = can_gzip ? (unsigned long long)CLI_RE_REMOTE_GZIP_RAW_MAX
+                                         : (unsigned long long)CLI_RE_REMOTE_INLINE_MAX;
+   if ((unsigned long long)st.st_size > max_raw)
    {
       if (err_out && err_cap)
          snprintf(err_out, err_cap,
-                  "local file '%s' is %lld bytes, above the %u-byte remote inline transfer limit "
+                  "local file '%s' is %lld bytes, above the %llu-byte remote inline transfer limit "
                   "(place the artifact in a server-mounted workspace or inspect a smaller slice)",
-                  path, (long long)st.st_size, (unsigned)CLI_RE_REMOTE_INLINE_MAX);
+                  path, (long long)st.st_size, max_raw);
       return -1;
    }
    size_t len = (size_t)st.st_size;
@@ -683,16 +688,53 @@ int cli_re_attach_local_file_b64(cJSON *args, char *err_out, size_t err_cap)
       free(buf);
       return -1;
    }
-   size_t b64_cap = ((len + 2) / 3) * 4 + 1;
+   const unsigned char *wire = buf;
+   size_t wire_len = len;
+   unsigned char *gz = NULL;
+   int use_gzip = 0;
+   if (len > CLI_RE_REMOTE_INLINE_MAX)
+   {
+      size_t gz_len = 0;
+      if (!can_gzip || ouro_gzip_compress(buf, len, &gz, &gz_len) != 0 || !gz)
+      {
+         free(buf);
+         if (err_out && err_cap)
+            snprintf(err_out, err_cap,
+                     "local file '%s' is %zu bytes (above the %u-byte raw inline limit) and "
+                     "could not be gzip-compressed for remote transfer",
+                     path, len, (unsigned)CLI_RE_REMOTE_INLINE_MAX);
+         return -1;
+      }
+      if (gz_len > CLI_RE_REMOTE_INLINE_MAX)
+      {
+         free(gz);
+         free(buf);
+         if (err_out && err_cap)
+            snprintf(err_out, err_cap,
+                     "local file '%s' is %zu bytes (%zu bytes gzipped), above the %u-byte "
+                     "remote inline transfer limit (place the artifact in a server-mounted "
+                     "workspace or inspect a smaller slice)",
+                     path, len, gz_len, (unsigned)CLI_RE_REMOTE_INLINE_MAX);
+         return -1;
+      }
+      wire = gz;
+      wire_len = gz_len;
+      use_gzip = 1;
+   }
+   size_t b64_cap = ((wire_len + 2) / 3) * 4 + 1;
    char *b64 = malloc(b64_cap);
    if (!b64)
    {
+      free(gz);
       free(buf);
       return -1;
    }
-   (void)cli_re_b64_encode(buf, len, b64);
+   (void)cli_re_b64_encode(wire, wire_len, b64);
+   free(gz);
    free(buf);
    cJSON_AddStringToObject(args, "content_base64", b64);
+   if (use_gzip)
+      cJSON_AddStringToObject(args, "content_encoding", "gzip");
    free(b64);
    return 0;
 #endif
@@ -1833,6 +1875,8 @@ int cli_v1_forward(const char *socket_path, const cli_v1_route_t *route, int jso
       size_t body_len = body ? strlen(body) : 0;
       size_t body_cap = rest_path && strcmp(rest_path, "/v1/roundtable/review") == 0
                             ? (size_t)CLI_V1_MAX_ROUNDTABLE_BODY
+                        : rest_path && strncmp(rest_path, "/v1/commands/re.", 16) == 0
+                            ? (size_t)CLI_V1_MAX_RE_BODY
                             : (size_t)CLI_V1_MAX_BODY;
       if (body_len > body_cap)
       {

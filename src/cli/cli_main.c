@@ -23,6 +23,7 @@
 #include "util.h"
 #include "code_collect.h"             /* code_index_install_branch_hook (index watch) */
 #include "cli_local_index.h"          /* local per-repo working-tree code index */
+#include "cli_local_re.h"             /* local thin-client reverse-engineering execution */
 #include "../harness_memory_audit.h"  /* hmem_audit (diagnostic when project unresolved) */
 #include "../harness_memory_common.h" /* hmem_resolve_project (client-side project key) */
 #include "hook_session_token.h"
@@ -2302,6 +2303,24 @@ int main(int argc, char **argv)
       if (local_rc >= 0)
          return local_rc;
       /* Strip client-only `--remote` escape hatch before forwarding to /v1. */
+      int w = 0;
+      for (int i = 0; i < sub_argc; i++)
+      {
+         if (sub_argv[i] && strcmp(sub_argv[i], "--remote") == 0)
+            continue;
+         sub_argv[w++] = sub_argv[i];
+      }
+      sub_argc = w;
+   }
+   /* Reverse-engineering commands run locally against client-local files when
+    * `aimee-module-reverse-engineering` is installed alongside the thin client,
+    * matching `aimee index` (zero upload limits, local disassembler). Pass
+    * `--remote` to explicitly target the server's module instead. */
+   if (strcmp(cmd, "re") == 0 && sub_argc >= 1)
+   {
+      int local_rc = cli_local_re_dispatch(sub_argc, sub_argv, json_output);
+      if (local_rc >= 0)
+         return local_rc;
       int w = 0;
       for (int i = 0; i < sub_argc; i++)
       {

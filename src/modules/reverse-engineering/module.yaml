@@ -17,6 +17,7 @@
     "server-go/modules/reverse-engineering/errors.go",
     "server-go/modules/reverse-engineering/evidence.go",
     "server-go/modules/reverse-engineering/inspect.go",
+    "server-go/modules/reverse-engineering/local.go",
     "server-go/modules/reverse-engineering/model.go",
     "server-go/modules/reverse-engineering/module.go",
     "server-go/modules/reverse-engineering/settings.go"
