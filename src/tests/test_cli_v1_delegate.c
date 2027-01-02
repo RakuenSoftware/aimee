@@ -2402,8 +2402,9 @@ static void test_cli_v1_body_cap_matches_server(void)
 {
    assert(CLI_V1_MAX_BODY == SHTTP_MAX_BODY);
    assert(CLI_V1_MAX_ROUNDTABLE_BODY == SHTTP_MAX_ROUNDTABLE_BODY);
-   printf("  cli_v1_body_cap_matches_server: ok (%d / %d)\n", (int)CLI_V1_MAX_BODY,
-          (int)CLI_V1_MAX_ROUNDTABLE_BODY);
+   assert(CLI_V1_MAX_RE_BODY == SHTTP_MAX_RE_BODY);
+   printf("  cli_v1_body_cap_matches_server: ok (%d / %d / %d)\n", (int)CLI_V1_MAX_BODY,
+          (int)CLI_V1_MAX_ROUNDTABLE_BODY, (int)CLI_V1_MAX_RE_BODY);
 }
 
 static void test_git_explicit_repo_alias(void)

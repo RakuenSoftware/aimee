@@ -3,6 +3,7 @@ package reverseengineering
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -474,6 +475,58 @@ func TestInlineContentBase64InspectStringsAndDisassemble(t *testing.T) {
 	})
 	if bad["status"] != "error" || bad["error"].(map[string]any)["category"] != string(CategoryInvalidRequest) {
 		t.Fatalf("expected invalid_request for bad base64, got %v", bad)
+	}
+
+	// 5. Gzip-compressed inline payload (content_encoding="gzip") decompresses and inspects cleanly.
+	var gzBuf bytes.Buffer
+	gzw := gzip.NewWriter(&gzBuf)
+	if _, err := gzw.Write(payload); err != nil {
+		t.Fatalf("gzip write: %v", err)
+	}
+	if err := gzw.Close(); err != nil {
+		t.Fatalf("gzip close: %v", err)
+	}
+	gzB64 := base64.StdEncoding.EncodeToString(gzBuf.Bytes())
+	gzIns := invokeCmd(t, m, "inspect", map[string]any{
+		"path":             "/client-only/game/retail.exe",
+		"content_base64":   gzB64,
+		"content_encoding": "gzip",
+	})
+	if gzIns["status"] != "ok" {
+		t.Fatalf("expected ok gzip inline inspect, got %v", gzIns)
+	}
+	gzTarget := gzIns["evidence"].(map[string]any)["target"].(map[string]any)
+	if gzTarget["format"] != "elf" || int(gzTarget["size_bytes"].(float64)) != len(payload) {
+		t.Fatalf("unexpected gzip inline target: %v", gzTarget)
+	}
+
+	// 6. Gzip inline payload enforces max_file_bytes on decompressed size (zip-bomb guard).
+	over := invokeCmd(t, m, "inspect", map[string]any{
+		"path":             "/client-only/game/retail.exe",
+		"content_base64":   gzB64,
+		"content_encoding": "gzip",
+		"max_file_bytes":   64,
+	})
+	if over["status"] != "error" || over["error"].(map[string]any)["category"] != string(CategoryAdjustableBudget) {
+		t.Fatalf("expected adjustable_budget error for oversized gzip payload, got %v", over)
+	}
+
+	// 7. Unsupported content_encoding and corrupt gzip payloads are rejected.
+	badEnc := invokeCmd(t, m, "inspect", map[string]any{
+		"path":             "/client-only/game/retail.exe",
+		"content_base64":   b64,
+		"content_encoding": "br",
+	})
+	if badEnc["status"] != "error" || badEnc["error"].(map[string]any)["category"] != string(CategoryInvalidRequest) {
+		t.Fatalf("expected invalid_request for unsupported content_encoding, got %v", badEnc)
+	}
+	badGz := invokeCmd(t, m, "inspect", map[string]any{
+		"path":             "/client-only/game/retail.exe",
+		"content_base64":   b64,
+		"content_encoding": "gzip",
+	})
+	if badGz["status"] != "error" || badGz["error"].(map[string]any)["category"] != string(CategoryInvalidRequest) {
+		t.Fatalf("expected invalid_request for corrupt gzip payload, got %v", badGz)
 	}
 }
 

@@ -90,11 +90,13 @@ int server_memory_intercept(const aimee_block_t *call, const char *cwd, cJSON *r
  * transport limit on its own, because the listener allocates against it. */
 #define ROUNDTABLE_MAX_ARTIFACT   (8 * 1024 * 1024)
 #define SHTTP_MAX_ROUNDTABLE_BODY (2 * ROUNDTABLE_MAX_ARTIFACT)
+#define SHTTP_MAX_RE_BODY         (16 * 1024 * 1024) /* matches OURO_MODULE_MESSAGE_MAX_BODY */
 
 /* Per-method payload size limits */
 #define LIMIT_MEMORY     (256 * 1024)      /* 256KB for memory operations */
 #define LIMIT_TOOL       (4 * 1024 * 1024) /* 4MB for tool I/O */
 #define LIMIT_DELEGATE   (4 * 1024 * 1024) /* 4MB: supports 2MB prompt-file + JSON overhead */
+#define LIMIT_MCP_CALL   SHTTP_MAX_RE_BODY /* 16MB: supports inline RE binary artifacts */
 #define LIMIT_ROUNDTABLE SHTTP_MAX_ROUNDTABLE_BODY /* artifact + JSON escaping; see above */
 #define LIMIT_CHAT       (512 * 1024)              /* 512KB for chat messages */
 #define LIMIT_INGEST     (1024 * 1024)             /* 1MB: client-pushed code files (kb req cap) */

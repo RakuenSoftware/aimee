@@ -2,6 +2,7 @@ package reverseengineering
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -25,15 +26,25 @@ type loadedArtifact struct {
 }
 
 // readBoundedArtifact validates a regular file (or optional inline base64
-// artifact payload for remote thin clients), enforces the max_file_bytes
-// admission limit with exact required_value reporting, and hashes the admitted bytes.
-func (m *Module) readBoundedArtifact(op, rawPath, contentBase64 string, maxFileOverride *int64) (*loadedArtifact, *ErrorDetail) {
+// artifact payload for remote thin clients, optionally gzip-compressed via
+// content_encoding="gzip"), enforces the max_file_bytes admission limit with
+// exact required_value reporting, and hashes the admitted bytes.
+func (m *Module) readBoundedArtifact(op, rawPath, contentBase64, contentEncoding string, maxFileOverride *int64) (*loadedArtifact, *ErrorDetail) {
 	limit, src, spec, errDetail := m.settings.ResolveInt64(op, "max_file_bytes", SettingMaxFileBytes, maxFileOverride)
 	if errDetail != nil {
 		return nil, errDetail
 	}
 
 	if strings.TrimSpace(contentBase64) != "" {
+		enc := strings.ToLower(strings.TrimSpace(contentEncoding))
+		if enc != "" && enc != "gzip" {
+			return nil, invalidRequestError(
+				op,
+				"content_encoding",
+				fmt.Sprintf("unsupported content_encoding %q", contentEncoding),
+				"Omit content_encoding for raw base64 bytes, or pass content_encoding=\"gzip\" for gzip-compressed bytes.",
+			)
+		}
 		estSize := int64(base64.StdEncoding.DecodedLen(len(contentBase64)))
 		if estSize > spec.Maximum+3 {
 			return nil, fixedCeilingError(
@@ -58,6 +69,79 @@ func (m *Module) readBoundedArtifact(op, rawPath, contentBase64 string, maxFileO
 				fmt.Sprintf("invalid base64 payload: %v", err),
 				"Pass standard base64-encoded artifact bytes in content_base64.",
 			)
+		}
+		if enc == "gzip" {
+			gzr, gerr := gzip.NewReader(bytes.NewReader(data))
+			if gerr != nil {
+				return nil, invalidRequestError(
+					op,
+					"content_base64",
+					fmt.Sprintf("invalid gzip payload: %v", gerr),
+					"Pass RFC 1952 gzip-compressed bytes when content_encoding=\"gzip\".",
+				)
+			}
+			// Bound inflation to min(limit, spec.Maximum) + 1 so zip-bombs cannot exhaust memory.
+			readCap := limit
+			if readCap > spec.Maximum {
+				readCap = spec.Maximum
+			}
+			inflated, rerr := io.ReadAll(io.LimitReader(gzr, readCap+1))
+			cerr := gzr.Close()
+			if rerr != nil {
+				return nil, invalidRequestError(
+					op,
+					"content_base64",
+					fmt.Sprintf("failed to decompress gzip payload: %v", rerr),
+					"Pass a valid gzip stream when content_encoding=\"gzip\".",
+				)
+			}
+			if int64(len(inflated)) > readCap {
+				if readCap == spec.Maximum {
+					return nil, fixedCeilingError(
+						op,
+						fmt.Sprintf("decompressed inline artifact exceeds the fixed maximum allowance of %d bytes", spec.Maximum),
+						"Inspect a smaller artifact or extract the specific member of interest.",
+						LimitDetail{
+							Unit:          spec.Unit,
+							Effective:     spec.Maximum,
+							Default:       spec.Default,
+							Minimum:       spec.Minimum,
+							Maximum:       spec.Maximum,
+							RequiredValue: int64Ptr(int64(len(inflated))),
+						},
+					)
+				}
+				ld := LimitDetail{
+					ControlKind:   "setting",
+					Setting:       string(SettingMaxFileBytes),
+					Parameter:     "max_file_bytes",
+					Unit:          spec.Unit,
+					Effective:     limit,
+					Default:       spec.Default,
+					Minimum:       spec.Minimum,
+					Maximum:       spec.Maximum,
+					RequiredValue: int64Ptr(int64(len(inflated))),
+					Source:        src,
+				}
+				if src == "request" {
+					ld.ControlKind = "parameter"
+				}
+				return nil, adjustableBudgetError(
+					op,
+					fmt.Sprintf("decompressed inline artifact exceeds max_file_bytes (%d bytes)", limit),
+					fmt.Sprintf("Retry with max_file_bytes > %d, or raise max_file_bytes via re.settings.", limit),
+					ld,
+				)
+			}
+			if cerr != nil {
+				return nil, invalidRequestError(
+					op,
+					"content_base64",
+					fmt.Sprintf("corrupt gzip trailer: %v", cerr),
+					"Pass a valid gzip stream when content_encoding=\"gzip\".",
+				)
+			}
+			data = inflated
 		}
 		size := int64(len(data))
 		if size > spec.Maximum {
@@ -129,7 +213,7 @@ func (m *Module) readBoundedArtifact(op, rawPath, contentBase64 string, maxFileO
 	if err != nil {
 		remediation := "Verify the file path exists and is readable by the server process, then retry."
 		if errors.Is(err, os.ErrNotExist) {
-			remediation = "Verify the file path exists on the aimee-server filesystem; if connected to a remote server, invoke via the thin client (`aimee re` or `aimee mcp-serve`, which auto-attaches content_base64 for local files up to 2.5 MiB) or place the artifact in a server-mounted workspace."
+			remediation = "Verify the file path exists on the aimee-server filesystem; if connected to a remote server, invoke via the thin client (`aimee re` or `aimee mcp-serve`, which auto-attaches local files up to 11 MiB raw or 64 MiB gzip-compressed) or place the artifact in a server-mounted workspace."
 		}
 		return nil, targetUnavailableError(
 			op,
